@@ -1,0 +1,39 @@
+name: Build
+
+# Pull request check: builds and publishes the host, uploads nothing.
+
+on:
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Install wasm-tools
+        run: dotnet workload install wasm-tools
+
+      - name: Publish demo host
+        run: dotnet publish src/MZikmund.Demos/MZikmund.Demos.csproj -c Release -f net10.0-browserwasm -o "$RUNNER_TEMP/demos"
+
+      - name: Check demos.json
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/demos/wwwroot/demos.json"
+          jq -e 'length > 0 and all(.[]; (.name | length > 0) and (.title | length > 0) and (.height | type == "number") and (.sourceUrl | startswith("https://")))' "$manifest" > /dev/null
+          jq -r '.[] | "\(.name)\t\(.height)px\t\(.sourceUrl)"' "$manifest"

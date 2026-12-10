@@ -1,0 +1,168 @@
+name: Publish
+
+# Builds the demo host and uploads it to Blob Storage under demos/<commit>/,
+# served by Front Door as https://cdn.mzikmund.dev/demos/<commit>/. The blog
+# picks a build up through its Demos:BaseUrl setting and reads demos.json from
+# there, so a new build goes live only once that setting changes.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  CONTAINER: demos
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC login
+      contents: read
+
+    steps:
+      - name: Check configuration
+        env:
+          CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          ACCOUNT: ${{ vars.DEMOS_STORAGE_ACCOUNT }}
+        run: |
+          missing=()
+          [ -n "$CLIENT_ID" ] || missing+=("secret AZURE_CLIENT_ID")
+          [ -n "$TENANT_ID" ] || missing+=("secret AZURE_TENANT_ID")
+          [ -n "$SUBSCRIPTION_ID" ] || missing+=("secret AZURE_SUBSCRIPTION_ID")
+          [ -n "$ACCOUNT" ] || missing+=("variable DEMOS_STORAGE_ACCOUNT")
+          if [ ${#missing[@]} -gt 0 ]; then
+            for m in "${missing[@]}"; do
+              echo "::error::Missing repository $m. See 'One-time Azure setup' in README.md."
+            done
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Install wasm-tools
+        run: dotnet workload install wasm-tools
+
+      # GITHUB_SHA pins every sourceUrl in demos.json to this commit.
+      - name: Publish demo host
+        run: dotnet publish src/MZikmund.Demos/MZikmund.Demos.csproj -c Release -f net10.0-browserwasm -o "$RUNNER_TEMP/demos"
+
+      # Blob Storage does no content negotiation and Front Door only compresses
+      # files up to 8 MB, which dotnet.native.wasm and the app assembly exceed.
+      # So the Brotli bytes Uno already produced are uploaded under the original
+      # name with Content-Encoding: br. Every browser that runs WebAssembly
+      # accepts br over HTTPS. Files without a .br sibling go up as they are.
+      - name: Stage files
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/demos/wwwroot"
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$stage/br" "$stage/raw"
+          cd "$src"
+          total=0
+          while IFS= read -r -d '' f; do
+            if [ -f "$f.br" ]; then
+              kind=br
+              from="$f.br"
+            else
+              kind=raw
+              from="$f"
+            fi
+            total=$((total + $(stat -c %s "$from")))
+            # demos.json is rewritten below, so it goes up uncompressed.
+            if [ "$f" = "./demos.json" ]; then
+              continue
+            fi
+            mkdir -p "$stage/$kind/$(dirname "$f")"
+            cp "$from" "$stage/$kind/$f"
+          done < <(find . -type f ! -name '*.br' ! -name '*.gz' -print0)
+
+          # Every demo loads the same host, so they share one download size.
+          size=$(awk -v b="$total" 'BEGIN { printf "%.1f", b / 1000000 }')
+          jq --argjson size "$size" 'map(. + { downloadSizeMb: $size })' demos.json > "$stage/raw/demos.json"
+          echo "Download: $size MB"
+          echo "Brotli: $(find "$stage/br" -type f | wc -l) files, $(du -sh "$stage/br" | cut -f1)"
+          echo "Raw:    $(find "$stage/raw" -type f | wc -l) files, $(du -sh "$stage/raw" | cut -f1)"
+
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Upload to Blob Storage
+        env:
+          ACCOUNT: ${{ vars.DEMOS_STORAGE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_SHA::12}"
+          stage="$RUNNER_TEMP/stage"
+
+          declare -A types=(
+            [wasm]="application/wasm"
+            [js]="text/javascript; charset=utf-8"
+            [mjs]="text/javascript; charset=utf-8"
+            [json]="application/json; charset=utf-8"
+            [map]="application/json; charset=utf-8"
+            [webmanifest]="application/manifest+json"
+            [html]="text/html; charset=utf-8"
+            [css]="text/css; charset=utf-8"
+            [txt]="text/plain; charset=utf-8"
+            [ttf]="font/ttf"
+            [otf]="font/otf"
+            [woff]="font/woff"
+            [woff2]="font/woff2"
+            [png]="image/png"
+            [svg]="image/svg+xml"
+            [ico]="image/x-icon"
+            [dat]="application/octet-stream"
+            [dll]="application/octet-stream"
+            [pdb]="application/octet-stream"
+          )
+
+          # Every path is versioned, so all of it can be cached for good.
+          cache="public, max-age=31536000, immutable"
+
+          for kind in br raw; do
+            dir="$stage/$kind"
+            for ext in $(find "$dir" -type f -name '*.*' | sed 's/.*\.//' | sort -u); do
+              type="${types[$ext]:-application/octet-stream}"
+              args=(--account-name "$ACCOUNT" --auth-mode login
+                    --destination "$CONTAINER" --destination-path "$version"
+                    --source "$dir" --pattern "*.$ext"
+                    --content-type "$type" --content-cache-control "$cache"
+                    --overwrite --no-progress --only-show-errors)
+              if [ "$kind" = br ]; then
+                args+=(--content-encoding br)
+              fi
+              echo "Uploading $kind *.$ext as $type"
+              az storage blob upload-batch "${args[@]}" > /dev/null
+            done
+          done
+
+          base="https://cdn.mzikmund.dev/$CONTAINER/$version/"
+          {
+            echo "### Demos published"
+            echo ""
+            echo "Set the blog's \`Demos:BaseUrl\` (App Service setting \`Demos__BaseUrl\`) to:"
+            echo ""
+            echo "\`\`\`"
+            echo "$base"
+            echo "\`\`\`"
+            echo ""
+            echo "- Manifest: ${base}demos.json"
+            echo "- Try it: ${base}?demo=theming"
+          } >> "$GITHUB_STEP_SUMMARY"

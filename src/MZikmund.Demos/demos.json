@@ -1,0 +1,23 @@
+[
+	{
+		"name": "theming",
+		"title": "Fluent controls and theming",
+		"description": "Real WinUI controls rendered by Uno Platform. Flip the theme and round the corners live.",
+		"height": 460,
+		"source": "Demos/Theming"
+	},
+	{
+		"name": "easing",
+		"title": "Easing function playground",
+		"description": "Pick an easing function, tweak its duration and watch a Storyboard animate it.",
+		"height": 370,
+		"source": "Demos/Easing"
+	},
+	{
+		"name": "layout",
+		"title": "Layout playground",
+		"description": "Tweak StackPanel and Grid properties and see both the layout and the XAML update.",
+		"height": 412,
+		"source": "Demos/Layout"
+	}
+]

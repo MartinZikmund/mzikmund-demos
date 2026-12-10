@@ -1,0 +1,35 @@
+<Project>
+	<!--
+		demos.json is the single list of demos. The build turns each "source" path into a "sourceUrl" pinned to
+		the commit being built, embeds the result for the host's own picker and serves it as /demos.json, which
+		the blog reads for titles, descriptions, heights and source links.
+	-->
+	<PropertyGroup>
+		<DemoCatalogSource>$(MSBuildThisFileDirectory)demos.json</DemoCatalogSource>
+		<DemoSourceRepositoryUrl Condition="'$(DemoSourceRepositoryUrl)' == ''">https://github.com/MartinZikmund/mzikmund-demos</DemoSourceRepositoryUrl>
+		<!-- GitHub Actions sets GITHUB_SHA; local builds link to main. -->
+		<DemoSourceRef Condition="'$(DemoSourceRef)' == ''">$(GITHUB_SHA)</DemoSourceRef>
+		<DemoSourceRef Condition="'$(DemoSourceRef)' == ''">main</DemoSourceRef>
+	</PropertyGroup>
+
+	<Target Name="GenerateDemoCatalog" BeforeTargets="BeforeBuild">
+		<PropertyGroup>
+			<!-- IntermediateOutputPath is only final once the SDK targets are in, hence inside the target. -->
+			<DemoCatalogOutput>$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), $(IntermediateOutputPath), 'demos.json'))</DemoCatalogOutput>
+			<_DemoSourceBase>$(DemoSourceRepositoryUrl)/{0}/$(DemoSourceRef)/src/$(MSBuildProjectName)/</_DemoSourceBase>
+			<_DemoCatalogJson>$([System.IO.File]::ReadAllText($(DemoCatalogSource)))</_DemoCatalogJson>
+			<!-- A path with an extension is a file (blob), anything else a folder (tree). -->
+			<_DemoCatalogJson>$([System.Text.RegularExpressions.Regex]::Replace($(_DemoCatalogJson), '"source"(\s*):(\s*)"([^"]+\.[A-Za-z0-9]+)"', '"sourceUrl"$1:$2"$(_DemoSourceBase.Replace('{0}', 'blob'))$3"'))</_DemoCatalogJson>
+			<_DemoCatalogJson>$([System.Text.RegularExpressions.Regex]::Replace($(_DemoCatalogJson), '"source"(\s*):(\s*)"([^"]+)"', '"sourceUrl"$1:$2"$(_DemoSourceBase.Replace('{0}', 'tree'))$3"'))</_DemoCatalogJson>
+		</PropertyGroup>
+
+		<Error Condition="$(_DemoCatalogJson.Contains('&quot;source&quot;'))" Text="A demos.json entry has a source path the build couldn't turn into a sourceUrl." />
+		<WriteLinesToFile File="$(DemoCatalogOutput)" Lines="$([MSBuild]::Escape($(_DemoCatalogJson.TrimEnd())))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+		<ItemGroup>
+			<EmbeddedResource Include="$(DemoCatalogOutput)" LogicalName="demos.json" />
+			<Content Include="$(DemoCatalogOutput)" Link="wwwroot\demos.json" CopyToPublishDirectory="PreserveNewest" />
+			<FileWrites Include="$(DemoCatalogOutput)" />
+		</ItemGroup>
+	</Target>
+</Project>

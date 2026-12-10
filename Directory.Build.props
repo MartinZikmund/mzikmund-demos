@@ -1,0 +1,14 @@
+<Project>
+	<PropertyGroup>
+		<Authors>Martin Zikmund</Authors>
+		<Copyright>Copyright (c) Martin Zikmund</Copyright>
+		<RepositoryUrl>https://github.com/MartinZikmund/mzikmund-demos</RepositoryUrl>
+
+		<Nullable>enable</Nullable>
+		<LangVersion>preview</LangVersion>
+		<ImplicitUsings>enable</ImplicitUsings>
+
+		<!-- Temporary workaround for https://github.com/unoplatform/uno/issues/18464 -->
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+	</PropertyGroup>
+</Project>

@@ -1,0 +1,5 @@
+{
+	"title": "Hello, Uno",
+	"description": "A tiny standalone Uno Platform app: a counter and a theme switch, running as WebAssembly.",
+	"height": 320
+}

@@ -1,0 +1,3 @@
+<Project>
+	<!-- Each standalone app is independent: this stops the repository's Directory.Build.props from applying. -->
+</Project>

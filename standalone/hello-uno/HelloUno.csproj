@@ -1,0 +1,36 @@
+<Project Sdk="Uno.Sdk">
+	<PropertyGroup>
+		<TargetFrameworks>net10.0-browserwasm</TargetFrameworks>
+		<OutputType>Exe</OutputType>
+		<UnoSingleProject>true</UnoSingleProject>
+
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<!-- Temporary workaround for https://github.com/unoplatform/uno/issues/18464 -->
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+		<ApplicationTitle>Hello, Uno</ApplicationTitle>
+		<ApplicationId>dev.mzikmund.Demos.HelloUno</ApplicationId>
+		<ApplicationPublisher>Martin Zikmund</ApplicationPublisher>
+
+		<UnoFeatures></UnoFeatures>
+
+		<UnoXamlResourcesTrimming>true</UnoXamlResourcesTrimming>
+		<InvariantGlobalization>true</InvariantGlobalization>
+		<!-- Uno creates CultureInfo("en-US") at startup, which throws in invariant mode unless this is off. -->
+		<PredefinedCulturesOnly>false</PredefinedCulturesOnly>
+		<UseSystemResourceKeys>true</UseSystemResourceKeys>
+
+		<!-- Served from cdn.mzikmund.dev/demos/standalone/hello-uno/, not from a domain root. -->
+		<WasmShellWebAppBasePath>./</WasmShellWebAppBasePath>
+
+		<NoWarn>$(NoWarn);CA1416</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Uno.Sdk only embeds AppManifest.js from WasmScripts by default. -->
+		<EmbeddedResource Include="Platforms\WebAssembly\WasmScripts\HelloHost.js" />
+		<None Remove="demo.json" />
+		<Content Remove="demo.json" />
+	</ItemGroup>
+</Project>

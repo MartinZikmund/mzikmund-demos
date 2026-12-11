@@ -21,7 +21,7 @@
 		<PredefinedCulturesOnly>false</PredefinedCulturesOnly>
 		<UseSystemResourceKeys>true</UseSystemResourceKeys>
 
-		<!-- Served from cdn.mzikmund.dev/demos/<commit>/, not from a domain root. -->
+		<!-- Served from cdn.mzikmund.dev/demos/, not from a domain root. -->
 		<WasmShellWebAppBasePath>./</WasmShellWebAppBasePath>
 
 		<!-- Browser-only app; the analyzer can't tell Uno's BrowserWasm platform from "browser". -->

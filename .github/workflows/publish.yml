@@ -1,9 +1,13 @@
 name: Publish
 
-# Builds the demo host and uploads it to Blob Storage under demos/<commit>/,
-# served by Front Door as https://cdn.mzikmund.dev/demos/<commit>/. The blog
-# picks a build up through its Demos:BaseUrl setting and reads demos.json from
-# there, so a new build goes live only once that setting changes.
+# Builds the demo host and every standalone app, then uploads them to the root of the Blob Storage
+# container "demos", served by Front Door as https://cdn.mzikmund.dev/demos/. The blog's Demos:BaseUrl
+# points there for good: a deploy is live within about five minutes, with no settings change or purge.
+#
+#   demos/index.html, uno-config.js, ...     shared host (entry files, short cache)
+#   demos/package_<hash>/, demos/_framework/ shared host (content-hashed, cached for a year)
+#   demos/demos.json                          catalog of host demos and standalone apps
+#   demos/standalone/<name>/                  one standalone app, same layout
 
 on:
   push:
@@ -17,6 +21,10 @@ concurrency:
 
 env:
   CONTAINER: demos
+  IMMUTABLE_CACHE: public, max-age=31536000, immutable
+  ENTRY_CACHE: public, max-age=300, must-revalidate
+  # Older builds kept per app, so a visitor holding a cached index.html still finds its files.
+  KEEP_BUILDS: 3
 
 jobs:
   publish:
@@ -57,44 +65,26 @@ jobs:
 
       # GITHUB_SHA pins every sourceUrl in demos.json to this commit.
       - name: Publish demo host
-        run: dotnet publish src/MZikmund.Demos/MZikmund.Demos.csproj -c Release -f net10.0-browserwasm -o "$RUNNER_TEMP/demos"
+        run: dotnet publish src/MZikmund.Demos/MZikmund.Demos.csproj -c Release -f net10.0-browserwasm -o "$RUNNER_TEMP/publish/host"
 
-      # Blob Storage does no content negotiation and Front Door only compresses
-      # files up to 8 MB, which dotnet.native.wasm and the app assembly exceed.
-      # So the Brotli bytes Uno already produced are uploaded under the original
-      # name with Content-Encoding: br. Every browser that runs WebAssembly
-      # accepts br over HTTPS. Files without a .br sibling go up as they are.
+      # Each app builds from its own folder, so its own global.json (SDK and Uno.Sdk pins) applies.
+      - name: Publish standalone apps
+        run: bash .github/scripts/publish-standalone.sh "$RUNNER_TEMP/publish/standalone"
+
+      # Blob Storage does no content negotiation and Front Door only compresses files up to 8 MB, which
+      # dotnet.native.wasm and the app assembly exceed. So the Brotli bytes Uno already produced are uploaded
+      # under the original name with Content-Encoding: br. Every browser that runs WebAssembly accepts br
+      # over HTTPS.
       - name: Stage files
         run: |
           set -euo pipefail
-          src="$RUNNER_TEMP/demos/wwwroot"
-          stage="$RUNNER_TEMP/stage"
-          mkdir -p "$stage/br" "$stage/raw"
-          cd "$src"
-          total=0
-          while IFS= read -r -d '' f; do
-            if [ -f "$f.br" ]; then
-              kind=br
-              from="$f.br"
-            else
-              kind=raw
-              from="$f"
-            fi
-            total=$((total + $(stat -c %s "$from")))
-            # demos.json is rewritten below, so it goes up uncompressed.
-            if [ "$f" = "./demos.json" ]; then
-              continue
-            fi
-            mkdir -p "$stage/$kind/$(dirname "$f")"
-            cp "$from" "$stage/$kind/$f"
-          done < <(find . -type f ! -name '*.br' ! -name '*.gz' -print0)
-
-          # Every demo loads the same host, so they share one download size.
-          size=$(awk -v b="$total" 'BEGIN { printf "%.1f", b / 1000000 }')
-          jq --argjson size "$size" 'map(. + { downloadSizeMb: $size })' demos.json > "$stage/raw/demos.json"
-          echo "Download: $size MB"
-          echo "Brotli: $(find "$stage/br" -type f | wc -l) files, $(du -sh "$stage/br" | cut -f1)"
-          echo "Raw:    $(find "$stage/raw" -type f | wc -l) files, $(du -sh "$stage/raw" | cut -f1)"
+          bash .github/scripts/stage.sh "$RUNNER_TEMP/publish/host/wwwroot" "$RUNNER_TEMP/stage/host"
+          for app in "$RUNNER_TEMP"/publish/standalone/*/; do
+            name=$(basename "$app")
+            bash .github/scripts/stage.sh "$app/wwwroot" "$RUNNER_TEMP/stage/standalone/$name"
+          done
+          bash .github/scripts/build-catalog.sh "$RUNNER_TEMP/publish/host/wwwroot/demos.json" "$RUNNER_TEMP/stage" > "$RUNNER_TEMP/demos.json"
+          jq -r '.[] | "\(.kind // "host")\t\(.name)\t\(.height)px\t\(.downloadSizeMb) MB"' "$RUNNER_TEMP/demos.json"
 
       - name: Login to Azure
         uses: azure/login@v2
@@ -103,66 +93,66 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # Content-hashed files of every app first, then the entry files that point at them, then the catalog
+      # that tells the blog about them. A visitor never gets an index.html whose files aren't there yet.
       - name: Upload to Blob Storage
         env:
           ACCOUNT: ${{ vars.DEMOS_STORAGE_ACCOUNT }}
         run: |
           set -euo pipefail
-          version="${GITHUB_SHA::12}"
           stage="$RUNNER_TEMP/stage"
+          upload() { bash .github/scripts/upload.sh "$@"; }
 
-          declare -A types=(
-            [wasm]="application/wasm"
-            [js]="text/javascript; charset=utf-8"
-            [mjs]="text/javascript; charset=utf-8"
-            [json]="application/json; charset=utf-8"
-            [map]="application/json; charset=utf-8"
-            [webmanifest]="application/manifest+json"
-            [html]="text/html; charset=utf-8"
-            [css]="text/css; charset=utf-8"
-            [txt]="text/plain; charset=utf-8"
-            [ttf]="font/ttf"
-            [otf]="font/otf"
-            [woff]="font/woff"
-            [woff2]="font/woff2"
-            [png]="image/png"
-            [svg]="image/svg+xml"
-            [ico]="image/x-icon"
-            [dat]="application/octet-stream"
-            [dll]="application/octet-stream"
-            [pdb]="application/octet-stream"
-          )
-
-          # Every path is versioned, so all of it can be cached for good.
-          cache="public, max-age=31536000, immutable"
-
-          for kind in br raw; do
-            dir="$stage/$kind"
-            for ext in $(find "$dir" -type f -name '*.*' | sed 's/.*\.//' | sort -u); do
-              type="${types[$ext]:-application/octet-stream}"
-              args=(--account-name "$ACCOUNT" --auth-mode login
-                    --destination "$CONTAINER" --destination-path "$version"
-                    --source "$dir" --pattern "*.$ext"
-                    --content-type "$type" --content-cache-control "$cache"
-                    --overwrite --no-progress --only-show-errors)
-              if [ "$kind" = br ]; then
-                args+=(--content-encoding br)
-              fi
-              echo "Uploading $kind *.$ext as $type"
-              az storage blob upload-batch "${args[@]}" > /dev/null
-            done
+          upload "$stage/host/immutable" "" "$IMMUTABLE_CACHE"
+          for app in "$stage"/standalone/*/; do
+            upload "$app/immutable" "standalone/$(basename "$app")" "$IMMUTABLE_CACHE"
           done
 
-          base="https://cdn.mzikmund.dev/$CONTAINER/$version/"
+          for app in "$stage"/standalone/*/; do
+            upload "$app/entry" "standalone/$(basename "$app")" "$ENTRY_CACHE"
+          done
+          upload "$stage/host/entry" "" "$ENTRY_CACHE"
+
+          echo "Uploading demos.json"
+          az storage blob upload --account-name "$ACCOUNT" --auth-mode login --container-name "$CONTAINER" \
+            --name demos.json --file "$RUNNER_TEMP/demos.json" \
+            --content-type "application/json; charset=utf-8" --content-cache-control "$ENTRY_CACHE" \
+            --overwrite --no-progress --only-show-errors > /dev/null
+
+      - name: Delete old builds
+        env:
+          ACCOUNT: ${{ vars.DEMOS_STORAGE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/stage"
+          bash .github/scripts/prune.sh "" "$stage/host" "$KEEP_BUILDS"
+          for app in "$stage"/standalone/*/; do
+            bash .github/scripts/prune.sh "standalone/$(basename "$app")/" "$app" "$KEEP_BUILDS"
+          done
+
+          # One-time clean-up of the earlier per-commit layout (demos/<sha12>/). Safe to drop once it has run.
+          az storage blob list --account-name "$ACCOUNT" --auth-mode login --container-name "$CONTAINER" \
+            --num-results "*" --query "[].name" -o tsv --only-show-errors \
+            | grep -oE '^[0-9a-f]{12}/' | sort -u \
+            | while read -r legacy; do
+              echo "Deleting legacy folder $legacy"
+              az storage blob delete-batch --account-name "$ACCOUNT" --auth-mode login --source "$CONTAINER" \
+                --pattern "${legacy}*" --only-show-errors > /dev/null
+            done
+
+      - name: Summary
+        run: |
+          base="https://cdn.mzikmund.dev/$CONTAINER/"
           {
             echo "### Demos published"
             echo ""
-            echo "Set the blog's \`Demos:BaseUrl\` (App Service setting \`Demos__BaseUrl\`) to:"
+            echo "Live at \`$base\` within about five minutes (entry files are cached for 300 s)."
             echo ""
-            echo "\`\`\`"
-            echo "$base"
-            echo "\`\`\`"
+            echo "| Kind | Name | Try it |"
+            echo "|---|---|---|"
+            jq -r --arg base "$base" '.[] | if .kind == "app"
+              then "| app | `\(.name)` | \($base)standalone/\(.name)/ |"
+              else "| host | `\(.name)` | \($base)?demo=\(.name) |" end' "$RUNNER_TEMP/demos.json"
             echo ""
-            echo "- Manifest: ${base}demos.json"
-            echo "- Try it: ${base}?demo=theming"
+            echo "Manifest: ${base}demos.json"
           } >> "$GITHUB_STEP_SUMMARY"

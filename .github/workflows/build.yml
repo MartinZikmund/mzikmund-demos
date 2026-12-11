@@ -1,6 +1,6 @@
 name: Build
 
-# Pull request check: builds and publishes the host, uploads nothing.
+# Pull request check: publishes the host and every standalone app and builds the catalog, uploads nothing.
 
 on:
   pull_request:
@@ -29,11 +29,18 @@ jobs:
         run: dotnet workload install wasm-tools
 
       - name: Publish demo host
-        run: dotnet publish src/MZikmund.Demos/MZikmund.Demos.csproj -c Release -f net10.0-browserwasm -o "$RUNNER_TEMP/demos"
+        run: dotnet publish src/MZikmund.Demos/MZikmund.Demos.csproj -c Release -f net10.0-browserwasm -o "$RUNNER_TEMP/publish/host"
 
-      - name: Check demos.json
+      - name: Publish standalone apps
+        run: bash .github/scripts/publish-standalone.sh "$RUNNER_TEMP/publish/standalone"
+
+      - name: Check the catalog
         run: |
           set -euo pipefail
-          manifest="$RUNNER_TEMP/demos/wwwroot/demos.json"
-          jq -e 'length > 0 and all(.[]; (.name | length > 0) and (.title | length > 0) and (.height | type == "number") and (.sourceUrl | startswith("https://")))' "$manifest" > /dev/null
-          jq -r '.[] | "\(.name)\t\(.height)px\t\(.sourceUrl)"' "$manifest"
+          bash .github/scripts/stage.sh "$RUNNER_TEMP/publish/host/wwwroot" "$RUNNER_TEMP/stage/host"
+          for app in "$RUNNER_TEMP"/publish/standalone/*/; do
+            bash .github/scripts/stage.sh "$app/wwwroot" "$RUNNER_TEMP/stage/standalone/$(basename "$app")"
+          done
+          bash .github/scripts/build-catalog.sh "$RUNNER_TEMP/publish/host/wwwroot/demos.json" "$RUNNER_TEMP/stage" > "$RUNNER_TEMP/demos.json"
+          jq -e 'length > 0 and all(.[]; (.name | length > 0) and (.title | length > 0) and (.height | type == "number") and (.sourceUrl | startswith("https://")))' "$RUNNER_TEMP/demos.json" > /dev/null
+          jq -r '.[] | "\(.kind // "host")\t\(.name)\t\(.height)px\t\(.downloadSizeMb) MB\t\(.sourceUrl)"' "$RUNNER_TEMP/demos.json"

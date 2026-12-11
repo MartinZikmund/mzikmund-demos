@@ -8,11 +8,11 @@ There are two kinds:
 - **Standalone apps**: independent Uno apps under [`standalone/`](standalone), each with its own project and optionally its own `global.json`, for demos that need other packages, features or an Uno.Sdk version the host doesn't use.
 
 ```
-https://cdn.mzikmund.dev/demos/?demo=easing&theme=dark
-https://cdn.mzikmund.dev/demos/standalone/hello-uno/?theme=dark
+https://cdn.mzikmund.dev/demos/index.html?demo=easing&theme=dark
+https://cdn.mzikmund.dev/demos/standalone/hello-uno/index.html?theme=dark
 ```
 
-`main` is always live at `https://cdn.mzikmund.dev/demos/`, which is the blog's `Demos:BaseUrl`.
+`main` is always live at `https://cdn.mzikmund.dev/demos/`, which is the blog's `Demos:BaseUrl`. Blob Storage serves no default document, so links name `index.html` explicitly; the folder URL alone returns 404.
 
 | Demo | What it shows |
 |---|---|

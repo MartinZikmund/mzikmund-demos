@@ -78,6 +78,7 @@ jobs:
       - name: Stage files
         run: |
           set -euo pipefail
+          shopt -s nullglob
           bash .github/scripts/stage.sh "$RUNNER_TEMP/publish/host/wwwroot" "$RUNNER_TEMP/stage/host"
           for app in "$RUNNER_TEMP"/publish/standalone/*/; do
             name=$(basename "$app")
@@ -100,6 +101,7 @@ jobs:
           ACCOUNT: ${{ vars.DEMOS_STORAGE_ACCOUNT }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           stage="$RUNNER_TEMP/stage"
           upload() { bash .github/scripts/upload.sh "$@"; }
 
@@ -124,6 +126,7 @@ jobs:
           ACCOUNT: ${{ vars.DEMOS_STORAGE_ACCOUNT }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           stage="$RUNNER_TEMP/stage"
           bash .github/scripts/prune.sh "" "$stage/host" "$KEEP_BUILDS"
           for app in "$stage"/standalone/*/; do

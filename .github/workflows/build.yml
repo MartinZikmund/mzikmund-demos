@@ -37,6 +37,7 @@ jobs:
       - name: Check the catalog
         run: |
           set -euo pipefail
+          shopt -s nullglob
           bash .github/scripts/stage.sh "$RUNNER_TEMP/publish/host/wwwroot" "$RUNNER_TEMP/stage/host"
           for app in "$RUNNER_TEMP"/publish/standalone/*/; do
             bash .github/scripts/stage.sh "$app/wwwroot" "$RUNNER_TEMP/stage/standalone/$(basename "$app")"

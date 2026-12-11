@@ -136,7 +136,7 @@ jobs:
           # One-time clean-up of the earlier per-commit layout (demos/<sha12>/). Safe to drop once it has run.
           az storage blob list --account-name "$ACCOUNT" --auth-mode login --container-name "$CONTAINER" \
             --num-results "*" --query "[].name" -o tsv --only-show-errors \
-            | grep -oE '^[0-9a-f]{12}/' | sort -u \
+            | { grep -oE '^[0-9a-f]{12}/' || true; } | sort -u \
             | while read -r legacy; do
               echo "Deleting legacy folder $legacy"
               az storage blob delete-batch --account-name "$ACCOUNT" --auth-mode login --source "$CONTAINER" \

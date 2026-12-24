@@ -1,7 +1,7 @@
 <Project Sdk="Uno.Sdk">
 	<PropertyGroup>
 		<!-- Embedded in blog posts only, so WebAssembly is the one head. -->
-		<TargetFrameworks>net10.0-browserwasm</TargetFrameworks>
+		<TargetFrameworks>net11.0-browserwasm</TargetFrameworks>
 
 		<OutputType>Exe</OutputType>
 		<UnoSingleProject>true</UnoSingleProject>

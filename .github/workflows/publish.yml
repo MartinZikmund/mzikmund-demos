@@ -58,14 +58,14 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.x'
+          dotnet-version: '11.x'
 
       - name: Install wasm-tools
         run: dotnet workload install wasm-tools
 
       # GITHUB_SHA pins every sourceUrl in demos.json to this commit.
       - name: Publish demo host
-        run: dotnet publish src/MZikmund.Demos/MZikmund.Demos.csproj -c Release -f net10.0-browserwasm -o "$RUNNER_TEMP/publish/host"
+        run: dotnet publish src/MZikmund.Demos/MZikmund.Demos.csproj -c Release -f net11.0-browserwasm -o "$RUNNER_TEMP/publish/host"
 
       # Each app builds from its own folder, so its own global.json (SDK and Uno.Sdk pins) applies.
       - name: Publish standalone apps

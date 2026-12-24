@@ -87,7 +87,7 @@ A name in `demos.json` without a registered view isn't offered by the app's pick
 
 ## Add a standalone app
 
-1. Create `standalone/<name>/` (lowercase letters, digits and dashes; the name becomes part of the URL) with an Uno app that has a `net10.0-browserwasm` head and exactly one `.csproj`. [`standalone/hello-uno`](standalone/hello-uno) is a minimal starting point: copy it, rename the project and namespace.
+1. Create `standalone/<name>/` (lowercase letters, digits and dashes; the name becomes part of the URL) with an Uno app that has a `net11.0-browserwasm` head and exactly one `.csproj`. [`standalone/hello-uno`](standalone/hello-uno) is a minimal starting point: copy it, rename the project and namespace.
 2. Set `<WasmShellWebAppBasePath>./</WasmShellWebAppBasePath>`, since the app is served from `/demos/standalone/<name>/`, not a domain root.
 3. Add `standalone/<name>/demo.json`:
    ```json
@@ -98,7 +98,7 @@ A name in `demos.json` without a registered view isn't offered by the app's pick
    }
    ```
    `title` and a numeric `height` are required. The workflow adds `name`, `kind`, `sourceUrl` (this folder on GitHub, pinned to the commit) and `downloadSizeMb`.
-4. Optionally add a `global.json` to pin a different SDK or Uno.Sdk. The app is published from its own folder, so that file applies to it alone. CI installs the .NET 10 SDK only, so pinning another SDK band also needs `publish.yml` and `build.yml` to install it.
+4. Optionally add a `global.json` to pin a different SDK or Uno.Sdk. The app is published from its own folder, so that file applies to it alone. CI installs the .NET 11 SDK only, so pinning another SDK band also needs `publish.yml` and `build.yml` to install it.
 5. The blog passes the page theme as `?theme=dark|light` and posts `{ type: "mz-demo-theme", theme }` messages when it changes. Honour them if you can (see `HelloHost.js` in the sample).
 6. Merge to `main`, then embed it with `[demo app="<name>"]`.
 
@@ -110,17 +110,17 @@ You need the .NET SDK from [`global.json`](global.json) and the `wasm-tools` wor
 
 ```bash
 cd src/MZikmund.Demos
-dotnet run -f net10.0-browserwasm
+dotnet run -f net11.0-browserwasm
 ```
 
 Then open the URL it prints with a demo and theme, e.g. `http://localhost:5000/?demo=easing&theme=dark`. Without `theme` the app follows the OS (`prefers-color-scheme`).
 
-To run a standalone app, `cd standalone/<name>` and `dotnet run -f net10.0-browserwasm`.
+To run a standalone app, `cd standalone/<name>` and `dotnet run -f net11.0-browserwasm`.
 
 To try the blog against a local build, publish and serve the output on port 5199, which is the blog's `Demos:BaseUrl` in development:
 
 ```bash
-dotnet publish src/MZikmund.Demos -c Release -f net10.0-browserwasm -o publish
+dotnet publish src/MZikmund.Demos -c Release -f net11.0-browserwasm -o publish
 npx http-server publish/wwwroot -p 5199 --brotli
 ```
 

@@ -27,6 +27,6 @@ for dir in standalone/*/; do
 	fi
 
 	echo "::group::Publish standalone/$name"
-	(cd "$dir" && dotnet publish "$(basename "${projects[0]}")" -c Release -f net10.0-browserwasm -o "$out/$name")
+	(cd "$dir" && dotnet publish "$(basename "${projects[0]}")" -c Release -f net11.0-browserwasm -o "$out/$name")
 	echo "::endgroup::"
 done
